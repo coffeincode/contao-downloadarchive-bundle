@@ -47,7 +47,8 @@ class DownloadarchiveContentController extends AbstractContentElementController
             $archiveIds = StringUtil::deserialize($model->downloadarchive);
 
         }
-        $result = $this->downloadarchiveFrontendProvider->getItemsForTemplate($model->id,$archiveIds,$model->downloadSorting,$model->downloadNumberOfItems,(int)$model->perPage);
+        $result = $this->downloadarchiveFrontendProvider->getItemsForTemplate($model->id,$archiveIds,$model->downloadSorting,$model->downloadNumberOfItems,(int)$model->perPage,'content');
+        $this->downloadarchiveFrontendProvider->handleDownload($request, (int) $model->id, 'content', $result[0]);
         $items = $result[0];
         $pagination = $result[1];
 

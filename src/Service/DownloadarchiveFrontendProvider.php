@@ -9,6 +9,11 @@ use Coffeincode\ContaoDownloadarchiveBundle\Model\DownloadarchiveitemModel;
 use Contao\Config;
 use Contao\ContentModel;
 use Contao\CoreBundle\Exception\PageNotFoundException;
+use Contao\CoreBundle\Exception\ResponseException;
+use Contao\CoreBundle\Filesystem\FileDownloadHelper;
+use Contao\CoreBundle\Filesystem\FilesystemItem;
+use Contao\CoreBundle\Filesystem\PublicUri\ContentDispositionOption;
+use Contao\CoreBundle\Filesystem\VirtualFilesystemInterface;
 use Contao\CoreBundle\File\Metadata;
 use Contao\CoreBundle\Image\Studio\Studio;
 use Contao\CoreBundle\Twig\FragmentTemplate;
@@ -20,12 +25,64 @@ use Contao\StringUtil;
 use Contao\System;
 use Contao\CoreBundle\Security\ContaoCorePermissions;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Path;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DownloadarchiveFrontendProvider{
-    public function __construct(private readonly HumanReadableFilesizeProvider $humanReadableFilesizeProvider, private readonly Security $security){
+    public function __construct(
+        private readonly HumanReadableFilesizeProvider $humanReadableFilesizeProvider,
+        private readonly Security $security,
+        private readonly FileDownloadHelper $fileDownloadHelper,
+        private readonly RequestStack $requestStack,
+        #[Autowire(service: 'contao.filesystem.virtual.files')]
+        private readonly VirtualFilesystemInterface $filesStorage,
+        #[Autowire('%contao.upload_path%')]
+        private readonly string $uploadPath,
+    ){
 
     }
-    public function getItemsForTemplate(int $modelId, array $archiveIds,string $downloadSorting, int $downloadNumberOfItems, int $perPage): array
+
+    /**
+     * Sends the file if the request is a download request of this element or
+     * module and the file is one of its items.
+     */
+    public function handleDownload(Request $request, int $modelId, string $contextType, array $items): void
+    {
+        if (!$this->fileDownloadHelper->isDownloadRequest($request)) {
+            return;
+        }
+
+        $downloadContext = $contextType . '_' . $modelId;
+        $paths = array_column($items, 'storagePath');
+
+        $response = $this->fileDownloadHelper->handle(
+            $request,
+            $this->filesStorage,
+            static function (FilesystemItem $item, array $context) use ($downloadContext, $paths): Response|null {
+                // Do not handle downloads of other elements on the same page
+                if (($context['downloadarchive'] ?? null) !== $downloadContext) {
+                    return new Response('', Response::HTTP_NO_CONTENT);
+                }
+
+                if (!\in_array($item->getPath(), $paths, true)) {
+                    return new Response('The resource can not be accessed anymore.', Response::HTTP_GONE);
+                }
+
+                return null;
+            },
+        );
+
+        if ($response instanceof StreamedResponse || $response instanceof BinaryFileResponse || !$response->isSuccessful()) {
+            throw new ResponseException($response);
+        }
+    }
+
+    public function getItemsForTemplate(int $modelId, array $archiveIds,string $downloadSorting, int $downloadNumberOfItems, int $perPage, string $contextType = 'content'): array
     {
         $items = [];
         $archives = [];
@@ -113,7 +170,8 @@ class DownloadarchiveFrontendProvider{
                     $filePath = $fileModel->path;
                     $fileName = $fileModel->name;
                     $downloadHref = null;
-                    $href = Environment::get('base') . System::urlEncode($filePath);
+                    $storagePath = Path::makeRelative($filePath, $this->uploadPath);
+                    $href = $this->generateDownloadUrl($storagePath, $fileName, $contextType . '_' . $modelId);
 
                     if ($item->addImage) {
                        //create figure and decide wether to use lightbox or not
@@ -147,6 +205,7 @@ class DownloadarchiveFrontendProvider{
                         'filesizeBytes' => $filesizeBytes,
                         'fileDate' => $item->tstamp,
                         'fileName' => $fileName,
+                        'storagePath' => $storagePath,
                         'extension' => $fileModel->extension,
                         'downloadHref' => $downloadHref,
                         'href' => $href,
@@ -169,5 +228,21 @@ class DownloadarchiveFrontendProvider{
             return [[], []];
         }
         return [$items,$pagination];
+    }
+
+    /**
+     * Like the Contao downloads element: a public URI if the storage provides
+     * one, otherwise a signed URL that is handled by handleDownload(). This also
+     * works for files in protected folders.
+     */
+    private function generateDownloadUrl(string $storagePath, string $fileName, string $downloadContext): string
+    {
+        if ($publicUri = $this->filesStorage->generatePublicUri($storagePath, new ContentDispositionOption(false))) {
+            return (string) $publicUri;
+        }
+
+        $url = $this->requestStack->getCurrentRequest()?->getUri() ?? Environment::get('uri');
+
+        return $this->fileDownloadHelper->generateDownloadUrl($url, $storagePath, $fileName, ['downloadarchive' => $downloadContext]);
     }
 }
