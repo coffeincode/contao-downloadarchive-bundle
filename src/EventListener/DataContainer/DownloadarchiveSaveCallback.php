@@ -109,7 +109,7 @@ class DownloadarchiveSaveCallback {
                 else{
                     $tmpName = $objFile->name;
                 }
-                $this->db->insert('tl_downloadarchiveitems', ['pid'=>$id,'sorting'=>$this->filecounter*32, 'title'=>$tmpName, 'description'=>'','singleSRC'=>$objFile->uuid, 'published'=>$publishAll]);
+                $this->db->insert('tl_downloadarchiveitems', ['pid'=>$id,'tstamp'=>time(),'sorting'=>$this->filecounter*32, 'title'=>$tmpName, 'description'=>'','singleSRC'=>$objFile->uuid, 'published'=>$publishAll]);
             }
         }
     }
