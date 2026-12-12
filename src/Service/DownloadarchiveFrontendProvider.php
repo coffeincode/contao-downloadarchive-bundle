@@ -133,7 +133,8 @@ class DownloadarchiveFrontendProvider{
 
 
                     // get metadata from file
-                    $filesize = $this->humanReadableFilesizeProvider->getHumanReadableFilesize(strval(filesize($projectDir . '/' . $filePath)), 2);
+                    $filesizeBytes = (int) filesize($projectDir . '/' . $filePath);
+                    $filesize = $this->humanReadableFilesizeProvider->getHumanReadableFilesize(strval($filesizeBytes), 2);
 
 
                     $items[] = [
@@ -143,6 +144,7 @@ class DownloadarchiveFrontendProvider{
                         'singleSRC' => $item->singleSRC,
                         'filePath' => $filePath,
                         'filesize' => $filesize,
+                        'filesizeBytes' => $filesizeBytes,
                         'fileDate' => $item->tstamp,
                         'fileName' => $fileName,
                         'extension' => $fileModel->extension,
