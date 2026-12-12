@@ -28,8 +28,8 @@ class DownloadarchiveFrontendProvider{
     public function getItemsForTemplate(int $modelId, array $archiveIds,string $downloadSorting, int $downloadNumberOfItems, int $perPage): array
     {
         $items = [];
+        $archives = [];
         if (count($archiveIds)!=0) {
-            $archives = [];
             foreach ($archiveIds as $archiveId) {
 
                 $tmpModel= DownloadarchiveModel::findPublishedById($archiveId);
@@ -40,7 +40,7 @@ class DownloadarchiveFrontendProvider{
         }
 
 
-        if ($archives[0] !== null) {
+        if ($archives !== []) {
 
             $arrOptions = [];
 
@@ -86,6 +86,7 @@ class DownloadarchiveFrontendProvider{
                 //todo: change to dependency injection
                 /** @var Studio $studio */
                 $studio = System::getContainer()->get('contao.image.studio');
+                $projectDir = System::getContainer()->getParameter('kernel.project_dir');
 
                 foreach ($collection as $item) {
 
@@ -103,12 +104,16 @@ class DownloadarchiveFrontendProvider{
 
                     $figure = null;
                     $fileModel = FilesModel::findByUuid($item->singleSRC);
-                    $filePath = $fileModel?->path;
-                    $fileName = $fileModel?->name;
-                    $downloadHref = null;
-                    if ($filePath) {
-                        $href = Environment::get('base') .  $filePath;
+
+                    // Skip items whose file was deleted or is missing on disk
+                    if (null === $fileModel || !is_file($projectDir . '/' . $fileModel->path)) {
+                        continue;
                     }
+
+                    $filePath = $fileModel->path;
+                    $fileName = $fileModel->name;
+                    $downloadHref = null;
+                    $href = Environment::get('base') . System::urlEncode($filePath);
 
                     if ($item->addImage) {
                        //create figure and decide wether to use lightbox or not
@@ -128,7 +133,8 @@ class DownloadarchiveFrontendProvider{
 
 
                     // get metadata from file
-                    $filesize = $this->humanReadableFilesizeProvider->getHumanReadableFilesize(strval(filesize($filePath)), 2);
+                    $filesizeBytes = (int) filesize($projectDir . '/' . $filePath);
+                    $filesize = $this->humanReadableFilesizeProvider->getHumanReadableFilesize(strval($filesizeBytes), 2);
 
 
                     $items[] = [
@@ -138,8 +144,10 @@ class DownloadarchiveFrontendProvider{
                         'singleSRC' => $item->singleSRC,
                         'filePath' => $filePath,
                         'filesize' => $filesize,
+                        'filesizeBytes' => $filesizeBytes,
                         'fileDate' => $item->tstamp,
                         'fileName' => $fileName,
+                        'extension' => $fileModel->extension,
                         'downloadHref' => $downloadHref,
                         'href' => $href,
                         'addImage' => (bool)$item->addImage,
